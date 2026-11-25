@@ -19,10 +19,9 @@ public class PedidoService {
     private final PedidoRepository pedidoRepository;
     private final SqsProducerService sqsProducerService;
 
-
     @Transactional
     public PedidoResponseDTO crearPedido(PedidoRequestDTO request) {
-        
+
         boolean requiereSag = request.getDetalles().stream()
                 .anyMatch(DetallePedidoDTO::getRequiereSag);
 
@@ -30,15 +29,11 @@ public class PedidoService {
             throw new IllegalArgumentException("Uno o más productos corresponden a especies exóticas y requieren un número de registro SAG válido.");
         }
 
-        // --- AJUSTE ESTADO INICIAL ---
-        // Si requiere SAG, pasa a revisión SAG.
-        // Si es WEBPAY, nace como PENDIENTE_PAGO (o PENDIENTE) hasta que Transbank confirme.
-        // De lo contrario (ej: transferencia/efectivo), nace como PAGADO.
         EstadoPedido estadoInicial;
         if (requiereSag) {
             estadoInicial = EstadoPedido.PENDIENTE_VALIDACION_SAG;
         } else if ("WEBPAY".equalsIgnoreCase(request.getMetodoPago())) {
-            estadoInicial = EstadoPedido.PENDIENTE_PAGO; // O usa EstadoPedido.PENDIENTE según tu Enum
+            estadoInicial = EstadoPedido.PENDIENTE_PAGO;
         } else {
             estadoInicial = EstadoPedido.PAGADO;
         }
@@ -55,14 +50,14 @@ public class PedidoService {
                 .metodoPago(request.getMetodoPago())
                 .build();
 
-        List<DetallePedido> detalles = request.getDetalles().stream().map(d -> 
-            DetallePedido.builder()
-                    .idProducto(d.getIdProducto())
-                    .nombreProducto(d.getNombreProducto())
-                    .precioUnitario(d.getPrecioUnitario())
-                    .cantidad(d.getCantidad())
-                    .requiereSag(d.getRequiereSag())
-                    .build()
+        List<DetallePedido> detalles = request.getDetalles().stream().map(d ->
+                DetallePedido.builder()
+                        .idProducto(d.getIdProducto())
+                        .nombreProducto(d.getNombreProducto())
+                        .precioUnitario(d.getPrecioUnitario())
+                        .cantidad(d.getCantidad())
+                        .requiereSag(d.getRequiereSag())
+                        .build()
         ).collect(Collectors.toList());
 
         detalles.forEach(pedido::addDetalle);
@@ -91,20 +86,15 @@ public class PedidoService {
         }
 
         Pedido pedidoGuardado = pedidoRepository.save(pedido);
-
-        // 1. Mapea a DTO como siempre
         PedidoResponseDTO response = mapearAResponseDTO(pedidoGuardado);
 
-        // 2. Enviamos el evento a SQS si ya está pagado
         if (pedidoGuardado.getEstado() == EstadoPedido.PAGADO) {
             sqsProducerService.publicarPedidoRealizado(response);
         }
 
-        // 3. Retornamos el DTO exactamente igual que antes
         return response;
     }
 
-    // --- NUEVO MÉTODO: Actualizar estado desde Transbank / BFF ---
     @Transactional
     public PedidoResponseDTO actualizarEstado(Long idPedido, EstadoPedido nuevoEstado) {
         Pedido pedido = pedidoRepository.findById(idPedido)
@@ -114,13 +104,63 @@ public class PedidoService {
         Pedido pedidoActualizado = pedidoRepository.save(pedido);
         PedidoResponseDTO response = mapearAResponseDTO(pedidoActualizado);
 
-        // --- PUBLICACIÓN EN SQS (Escenario 2) ---
-        // Cuando Webpay/Transbank confirma el pago exitoso, el estado cambia a PAGADO y publicamos a SQS
         if (nuevoEstado == EstadoPedido.PAGADO) {
             sqsProducerService.publicarPedidoRealizado(response);
         }
 
         return response;
+    }
+
+    @Transactional(readOnly = true)
+    public List<PedidoResponseDTO> obtenerPedidosPendientesSag() {
+        return pedidoRepository.findByEstadoOrderByFechaPedidoDesc(EstadoPedido.PENDIENTE_VALIDACION_SAG)
+                .stream()
+                .map(this::mapearAResponseDTO)
+                .collect(Collectors.toList());
+    }
+
+    @Transactional
+    public PedidoResponseDTO aprobarValidacionSag(Long idPedido) {
+        Pedido pedido = pedidoRepository.findById(idPedido)
+                .orElseThrow(() -> new RuntimeException("Pedido no encontrado con ID: " + idPedido));
+
+        pedido.setEstado(EstadoPedido.VALIDADO);
+        if (pedido.getCertificadoSag() != null) {
+            pedido.getCertificadoSag().setEstadoValidacion("APROBADO");
+        }
+
+        Pedido actualizado = pedidoRepository.save(pedido);
+        return mapearAResponseDTO(actualizado);
+    }
+
+    @Transactional(readOnly = true)
+    public PedidoResponseDTO obtenerPedidoPendienteUsuario(String idUsuario, Long idPedido) {
+        List<Pedido> pedidos = pedidoRepository.findByIdUsuarioOrderByFechaPedidoDesc(idUsuario);
+        if (pedidos == null || pedidos.isEmpty()) {
+            return null;
+        }
+
+        if (idPedido != null) {
+            return pedidos.stream()
+                    .filter(p -> p.getIdPedido().equals(idPedido))
+                    .map(this::mapearAResponseDTO)
+                    .findFirst()
+                    .orElse(null);
+        }
+
+        return pedidos.stream()
+                .filter(p -> p.getEstado() == EstadoPedido.PENDIENTE_VALIDACION_SAG
+                        || p.getEstado() == EstadoPedido.VALIDADO)
+                .map(this::mapearAResponseDTO)
+                .findFirst()
+                .orElse(null);
+    }
+
+    @Transactional(readOnly = true)
+    public PedidoResponseDTO iniciarPagoPedidoExistente(Long idPedido) {
+        Pedido pedido = pedidoRepository.findById(idPedido)
+                .orElseThrow(() -> new RuntimeException("Pedido no encontrado con ID: " + idPedido));
+        return mapearAResponseDTO(pedido);
     }
 
     @Transactional(readOnly = true)
