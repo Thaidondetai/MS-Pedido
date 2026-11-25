@@ -23,6 +23,7 @@ public class SqsProducerService {
             log.info("Evento PedidoRealizado enviado exitosamente a SQS para el pedido ID: {}", pedido.getIdPedido());
         } catch (Exception e) {
             log.error("Error al publicar evento en SQS para el pedido ID: {}", pedido.getIdPedido(), e);
+            throw new RuntimeException("Error al publicar pedido en SQS", e);
         }
     }
 }
