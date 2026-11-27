@@ -19,6 +19,10 @@ public class PedidoService {
     private final PedidoRepository pedidoRepository;
     private final SqsProducerService sqsProducerService;
 
+    // ----
+    private final KinesisProducerService kinesisProducerService;
+    // ----
+
     @Transactional
     public PedidoResponseDTO crearPedido(PedidoRequestDTO request) {
 
@@ -90,6 +94,10 @@ public class PedidoService {
 
         if (pedidoGuardado.getEstado() == EstadoPedido.PAGADO) {
             sqsProducerService.publicarPedidoRealizado(response);
+
+            // ----
+            kinesisProducerService.publicarCompraConfirmada(response);
+            // ----
         }
 
         return response;
@@ -106,6 +114,10 @@ public class PedidoService {
 
         if (nuevoEstado == EstadoPedido.PAGADO) {
             sqsProducerService.publicarPedidoRealizado(response);
+
+            // ----
+            kinesisProducerService.publicarCompraConfirmada(response);
+            // ----
         }
 
         return response;
