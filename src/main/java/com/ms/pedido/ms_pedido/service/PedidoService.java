@@ -67,17 +67,18 @@ public class PedidoService {
         detalles.forEach(pedido::addDetalle);
 
         EnvioDTO envioDto = request.getEnvio();
-        Envio envio = Envio.builder()
-                .rutReceptor(envioDto.getRutReceptor())
-                .nombreReceptor(envioDto.getNombreReceptor())
-                .telefono(envioDto.getTelefono())
-                .region(envioDto.getRegion())
-                .comuna(envioDto.getComuna())
-                .direccion(envioDto.getDireccion())
-                .indicaciones(envioDto.getIndicaciones())
-                .build();
-
-        pedido.setEnvio(envio);
+        if (envioDto != null) {
+            Envio envio = Envio.builder()
+                    .rutReceptor(envioDto.getRutReceptor())
+                    .nombreReceptor(envioDto.getNombreReceptor())
+                    .telefono(envioDto.getTelefono())
+                    .region(envioDto.getRegion())
+                    .comuna(envioDto.getComuna())
+                    .direccion(envioDto.getDireccion())
+                    .indicaciones(envioDto.getIndicaciones())
+                    .build();
+            pedido.setEnvio(envio);
+        }
 
         if (requiereSag && request.getCertificadoSag() != null) {
             CertificadoSagDTO sagDto = request.getCertificadoSag();
@@ -191,14 +192,15 @@ public class PedidoService {
     }
 
     private PedidoResponseDTO mapearAResponseDTO(Pedido pedido) {
-        EnvioDTO envioDto = EnvioDTO.builder()
-                .rutReceptor(pedido.getEnvio().getRutReceptor())
-                .nombreReceptor(pedido.getEnvio().getNombreReceptor())
-                .telefono(pedido.getEnvio().getTelefono())
-                .region(pedido.getEnvio().getRegion())
-                .comuna(pedido.getEnvio().getComuna())
-                .direccion(pedido.getEnvio().getDireccion())
-                .indicaciones(pedido.getEnvio().getIndicaciones())
+        Envio envio = pedido.getEnvio();
+        EnvioDTO envioDto = envio == null ? null : EnvioDTO.builder()
+                .rutReceptor(envio.getRutReceptor())
+                .nombreReceptor(envio.getNombreReceptor())
+                .telefono(envio.getTelefono())
+                .region(envio.getRegion())
+                .comuna(envio.getComuna())
+                .direccion(envio.getDireccion())
+                .indicaciones(envio.getIndicaciones())
                 .build();
 
         List<DetallePedidoDTO> detallesDto = pedido.getDetalles().stream().map(d ->
